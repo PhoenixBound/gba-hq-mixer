@@ -162,14 +162,14 @@ C_channel_state_loop:
     MOVS    R0, R3                          @ R0 = CHN_WAVE_OFFSET
     ADDS    R0, #WAVE_DATA                  @ R0 = wave data offset
     LDR     R2, [R3, #WAVE_LENGTH]
-    CMP     R2, #0
-    BEQ     C_channel_init_synth
-    LDRB    R5, [R3, #WAVE_TYPE]
-    LSLS    R5, R5, #31
-    LDRB    R5, [R4, #CHN_MODE]
-    BMI     C_channel_init_comp
-    LSLS    R5, R5, #27                     @ shift MODE_REVERSE flag to SIGN
-    BMI     C_channel_init_noncomp_reverse
+@     CMP     R2, #0
+@     BEQ     C_channel_init_synth
+@     LDRB    R5, [R3, #WAVE_TYPE]
+@     LSLS    R5, R5, #31
+@     LDRB    R5, [R4, #CHN_MODE]
+@     BMI     C_channel_init_comp
+@     LSLS    R5, R5, #27                     @ shift MODE_REVERSE flag to SIGN
+@     BMI     C_channel_init_noncomp_reverse
     /* Pokemon games seem to init channels differently than other m4a games */
 C_channel_init_noncomp_forward:
 .if POKE_CHN_INIT==0
@@ -178,52 +178,52 @@ C_channel_init_noncomp_forward:
     ADDS    R0, R1
     SUBS    R2, R1
 .endif
-    B       C_channel_init_check_loop
-C_channel_init_synth:
-    MOVS    R5, #MODE_SYNTH
-    STRB    R5, [R4, #CHN_MODE]
-    LDRB    R1, [R3, #(WAVE_DATA + SYNTH_TYPE)]
-    CMP     R1, #2
-    BNE     C_channel_init_check_loop
-    /* start triangular synth wave at 90 degree phase
-     * to avoid a pop sound at the start of the wave */
-    MOVS    R5, #0x40
-    LSLS    R5, #24
-    STR     R5, [R4, #CHN_FINE_POSITION]
-    MOVS    R5, #0
-    B       C_channel_init_check_loop_no_fine_pos
-C_channel_init_noncomp_reverse:
-.if POKE_CHN_INIT==0
-    ADDS    R0, R2
-.else
-    ADDS    R0, R2
-    LDR     R1, [R4, #CHN_SAMPLE_COUNTDOWN]
-    SUBS    R0, R1
-    SUBS    R2, R1
-.endif
-    B       C_channel_init_check_loop
-C_channel_init_comp:
-    MOVS    R0, #MODE_COMP
-    ORRS    R5, R0
-    STRB    R5, [R4, #CHN_MODE]
-    LSLS    R5, R5, #27                     @ shift MODE_REVERSE flag to SIGN
-    BMI     C_channel_init_comp_reverse
-C_channel_init_comp_forward:
-.if POKE_CHN_INIT==0
-    MOVS    R0, #0
-.else
-    LDR     R0, [R4, #CHN_SAMPLE_COUNTDOWN]
-    SUBS    R2, R0
-.endif
-    B       C_channel_init_check_loop
-C_channel_init_comp_reverse:
-.if POKE_CHN_INIT==0
-    MOVS    R0, R2
-.else
-    LDR     R1, [R4, #CHN_SAMPLE_COUNTDOWN]
-    SUBS    R2, R1
-    MOVS    R0, R2
-.endif
+@     B       C_channel_init_check_loop
+@ C_channel_init_synth:
+@     MOVS    R5, #MODE_SYNTH
+@     STRB    R5, [R4, #CHN_MODE]
+@     LDRB    R1, [R3, #(WAVE_DATA + SYNTH_TYPE)]
+@     CMP     R1, #2
+@     BNE     C_channel_init_check_loop
+@     /* start triangular synth wave at 90 degree phase
+@      * to avoid a pop sound at the start of the wave */
+@     MOVS    R5, #0x40
+@     LSLS    R5, #24
+@     STR     R5, [R4, #CHN_FINE_POSITION]
+@     MOVS    R5, #0
+@     B       C_channel_init_check_loop_no_fine_pos
+@ C_channel_init_noncomp_reverse:
+@ .if POKE_CHN_INIT==0
+@     ADDS    R0, R2
+@ .else
+@     ADDS    R0, R2
+@     LDR     R1, [R4, #CHN_SAMPLE_COUNTDOWN]
+@     SUBS    R0, R1
+@     SUBS    R2, R1
+@ .endif
+@     B       C_channel_init_check_loop
+@ C_channel_init_comp:
+@     MOVS    R0, #MODE_COMP
+@     ORRS    R5, R0
+@     STRB    R5, [R4, #CHN_MODE]
+@     LSLS    R5, R5, #27                     @ shift MODE_REVERSE flag to SIGN
+@     BMI     C_channel_init_comp_reverse
+@ C_channel_init_comp_forward:
+@ .if POKE_CHN_INIT==0
+@     MOVS    R0, #0
+@ .else
+@     LDR     R0, [R4, #CHN_SAMPLE_COUNTDOWN]
+@     SUBS    R2, R0
+@ .endif
+@     B       C_channel_init_check_loop
+@ C_channel_init_comp_reverse:
+@ .if POKE_CHN_INIT==0
+@     MOVS    R0, R2
+@ .else
+@     LDR     R1, [R4, #CHN_SAMPLE_COUNTDOWN]
+@     SUBS    R2, R1
+@     MOVS    R0, R2
+@ .endif
 C_channel_init_check_loop:
     MOVS    R5, #0                          @ initial envelope = #0
     STR     R5, [R4, #CHN_FINE_POSITION]
@@ -267,7 +267,7 @@ C_adsr_release_check:
     LDRB    R0, [R4, #CHN_RELEASE]
     MULS    R5, R5, R0
     LSRS    R5, #8
-    BLE     C_adsr_released
+@     BLE     C_adsr_released
     /* pseudo echo init handler */
     LDRB    R0, [R4, #CHN_ECHO_VOL]
     CMP     R5, R0
@@ -332,16 +332,23 @@ C_channel_vol_calc:
     LDRB    R0, [R0, #VAR_MASTER_VOL]
     ADDS    R0, #1
     MULS    R5, R0
-    /* left side volume */
+@     /* left side volume */
+@     LDRB    R0, [R4, #CHN_VOL_2]
+@     MULS    R0, R5
+@     LSRS    R0, #13
+@     MOV     R10, R0                         @ R10 = left volume
+@     /* right side volume */
+@     LDRB    R0, [R4, #CHN_VOL_1]
+@     MULS    R0, R5
+@     LSRS    R0, #13
+@     MOV     R11, R0                         @ R11 = right volume
+    /* combine left and right into one "mono" volume */
     LDRB    R0, [R4, #CHN_VOL_2]
+    LDRB    R1, [R4, #CHN_VOL_1]
+    ADDS    R0, R0, R1
     MULS    R0, R5
-    LSRS    R0, #13
-    MOV     R10, R0                         @ R10 = left volume
-    /* right side volume */
-    LDRB    R0, [R4, #CHN_VOL_1]
-    MULS    R0, R5
-    LSRS    R0, #13
-    MOV     R11, R0                         @ R11 = right volume
+    LSRS    R0, #14                           @ Why is this 14 and not 13???
+    MOV     R11, R0                           @ R11 = final volume
     /*
      * Now we get closer to actual mixing:
      * For looped samples some additional operations are required
@@ -352,13 +359,13 @@ C_channel_vol_calc:
     /* loop setup handler */
     ADDS    R3, #WAVE_LOOP_START
     LDMIA   R3!, {R0, R1}                   @ R0 = loop start, R1 = loop end
-    LDRB    R2, [R4, #CHN_MODE]
-    LSLS    R2, R2, #MODE_FLGSH_SIGN_REVERSE
-    BCS     C_sample_loop_setup_comp
+@     LDRB    R2, [R4, #CHN_MODE]
+@     LSLS    R2, R2, #MODE_FLGSH_SIGN_REVERSE
+@     BCS     C_sample_loop_setup_comp
     ADDS    R3, R0                          @ R3 = loop start position (absolute)
-    B       C_sample_loop_setup_finish
-C_sample_loop_setup_comp:
-    MOVS    R3, R0
+@     B       C_sample_loop_setup_finish
+@ C_sample_loop_setup_comp:
+@     MOVS    R3, R0
 C_sample_loop_setup_finish:
     STR     R3, [SP, #ARG_LOOP_START_POS]
     SUBS    R0, R1, R0
@@ -400,11 +407,14 @@ C_mixing_setup:
     /* frequency and mixing loading routine */
     LDRSB   R6, [R4, #CHN_SAMPLE_STOR]
     LDR     R8, [SP, #ARG_FRAME_LENGTH]
-    ORRS    R11, R11, R10, LSL#16           @ R11 = 00LL00RR
-    BEQ     C_mixing_epilogue               @ volume #0 --> branch and skip channel processing
+@     ORRS    R11, R11, R10, LSL#16           @ R11 = 00LL00RR
+@     BEQ     C_mixing_epilogue               @ volume #0 --> branch and skip channel processing
+    /* PHOENIX: FIXME: this should not skip advancing the sample pointer. Branch somewhere else */
+    MOVS    R11, R11
+    BEQ     C_mixing_epilogue
     /* normal processing otherwise */
-    TST     R0, #(MODE_COMP|MODE_REVERSE)
-    BNE     C_mixing_setup_comp_rev
+@     TST     R0, #(MODE_COMP|MODE_REVERSE)
+@     BNE     C_mixing_setup_comp_rev
     TST     R0, #MODE_FIXED_FREQ
     BNE     C_setup_fixed_freq_mixing
 C_mixing_setup_comp_rev:
@@ -412,15 +422,17 @@ C_mixing_setup_comp_rev:
     ADD     R4, R4, #CHN_FINE_POSITION
     LDMIA   R4, {R7, LR}                    @ R7 = Fine Position, LR = Frequency
     MUL     R4, LR, R12                     @ R4 = inter sample steps = output rate factor * samplerate
-    TST     R0, #MODE_SYNTH
-    BNE     C_setup_synth
+@     TST     R0, #MODE_SYNTH
+@     BNE     C_setup_synth
     /*
      * Mixing goes with volume ranges 0-127
      * They come in 0-255 --> divide by 2 (rounding up)
+     * (PHOENIX: ...Huh??)
      */
-    MOVS    R11, R11, LSR#1
-    ADC     R11, R11, #0x8000
-    BIC     R11, R11, #0x8000
+    LSRS    R11, R11, #1
+@     ADC     R11, R11, #0x8000
+@     BIC     R11, R11, #0x8000
+    ADC     R11, R11, #0
     MOV     R1, R7                          @ R1 = inter sample position
     /*
      * There is 2 different mixing codepaths for uncompressed data
@@ -436,177 +448,177 @@ C_mixing_setup_comp_rev:
     UMLAL   R1, R0, R4, R8
     MOV     R1, R1, LSR#23
     ORR     R0, R1, R0, LSL#9
-    BCS     C_data_load_comp
-    BMI     C_data_load_uncomp_rev
+@     BCS     C_data_load_comp
+@     BMI     C_data_load_uncomp_rev
     B       C_data_load_uncomp_for
 
 /* registers:
  * R9: src address (relative to start address)
  * R0: dst address (on stack)
  * R12: delta_lookup_table */
-F_decode_compressed:
-    PUSH    {R3, LR}
-    MOV     LR, #BDPCM_BLK_SIZE
-    LDRB    R2, [R9], #1
-    LDRB    R3, [R9], #1
-    B       C_bdpcm_decoder_loop_entry
-
-C_bdpcm_decoder_loop:
-    LDRB    R3, [R9], #1
-    LDRB    R2, [R12, R3, LSR#4]
-    ADD     R2, R1, R2
-    AND     R3, R3, #0xF
-C_bdpcm_decoder_loop_entry:
-    LDRB    R1, [R12, R3]
-    ADD     R1, R1, R2
-bdpcm_instructions:
-    NOP
-    NOP
-    SUBS    LR, #2
-    BGT     C_bdpcm_decoder_loop
-    POP     {R3, PC}
-
-bdpcm_instruction_resource_for:
-    STRB    R2, [R0], #1
-    STRB    R1, [R0], #1
-bdpcm_instruction_resource_rev:
-    STRB    R2, [R0, #-1]!
-    STRB    R1, [R0, #-1]!
-
-delta_lookup_table:
-    .byte    0, 1, 4, 9, 16, 25, 36, 49, -64, -49, -36, -25, -16, -9, -4, -1
+@ F_decode_compressed:
+@     PUSH    {R3, LR}
+@     MOV     LR, #BDPCM_BLK_SIZE
+@     LDRB    R2, [R9], #1
+@     LDRB    R3, [R9], #1
+@     B       C_bdpcm_decoder_loop_entry
+@ 
+@ C_bdpcm_decoder_loop:
+@     LDRB    R3, [R9], #1
+@     LDRB    R2, [R12, R3, LSR#4]
+@     ADD     R2, R1, R2
+@     AND     R3, R3, #0xF
+@ C_bdpcm_decoder_loop_entry:
+@     LDRB    R1, [R12, R3]
+@     ADD     R1, R1, R2
+@ bdpcm_instructions:
+@     NOP
+@     NOP
+@     SUBS    LR, #2
+@     BGT     C_bdpcm_decoder_loop
+@     POP     {R3, PC}
+@ 
+@ bdpcm_instruction_resource_for:
+@     STRB    R2, [R0], #1
+@     STRB    R1, [R0], #1
+@ bdpcm_instruction_resource_rev:
+@     STRB    R2, [R0, #-1]!
+@     STRB    R1, [R0, #-1]!
+@ 
+@ delta_lookup_table:
+@     .byte    0, 1, 4, 9, 16, 25, 36, 49, -64, -49, -36, -25, -16, -9, -4, -1
 stack_boundary_literal:
     .word    0x03007900
-
-C_data_load_comp:
-    ADRPL   R9, bdpcm_instruction_resource_for
-    ADRMI   R9, bdpcm_instruction_resource_rev
-    LDMIA   R9, {R12, LR}
-    ADR     R9, bdpcm_instructions
-    STMIA   R9, {R12, LR}
-    ADR     R12, delta_lookup_table
-    BMI     C_data_load_comp_rev
-C_data_load_comp_for:
-    /* TODO having loop support for forward samples would be nice */
-    /* LR = end_of_last_block */
-    ADD     LR, R3, R0
-    ADD     LR, #(1+(BDPCM_BLK_SIZE-1))             @ -1 for alignment, +1 because we need an extra sample for interpolation
-    BIC     LR, #BDPCM_BLK_SIZE_MASK
-    /* R9 = start_of_first_block >> 6 */
-    MOV     R9, R3, LSR#BDPCM_BLK_SIZE_SHIFT
-    /* R8 = num_samples */
-    SUB     R8, LR, R9, LSL#BDPCM_BLK_SIZE_SHIFT
-    /* check if stack would overflow */
-    LDR     R1, stack_boundary_literal
-    ADD     R1, R8
-    CMP     R1, SP
-    BHS     C_end_mixing
-    /* --- */
-    ADD     R1, R3, R0
-    SUBS    R0, R2, R0
-    PUSH    {R0, R1}
-    SUB     SP, R8
-    BGT     C_data_load_comp_for_calc_pos
-    /* locate end of sample data block */
-    ADD     R1, R3, R2
-    /* ugly workaround for unaligned samples */
-    ADD     R1, R1, #BDPCM_BLK_SIZE_MASK
-    BIC     R1, R1, #BDPCM_BLK_SIZE_MASK
-    SUB     R1, LR, R1
-    SUB     R8, R1
-    ADD     R0, SP, R8
-    BL      F_clear_mem
-C_data_load_comp_for_calc_pos:
-    AND     R3, R3, #BDPCM_BLK_SIZE_MASK
-    MOV     R0, SP
-C_data_load_comp_decode:
-    LDR     R2, [R10, #8]           @ load chn_ptr from previous STMFD
-    @ zero flag should be only set when leaving from F_clear_mem (R1 = 0)
-    STRBEQ  R1, [R2, #CHN_STATUS]
-    LDR     R2, [R2, #CHN_WAVE_OFFSET]
-    ADD     R2, #WAVE_DATA
-    MOV     R1, #BDPCM_BLK_STRIDE
-    MLA     R9, R1, R9, R2
-C_data_load_comp_loop:
-    BL      F_decode_compressed
-    SUBS    R8, #BDPCM_BLK_SIZE
-    BGT     C_data_load_comp_loop
-    B       C_select_highspeed_codepath_vla_r3
-
-C_data_load_comp_rev:
-    /* LR = end_of_last_block */
-    ADD     LR, R3, #BDPCM_BLK_SIZE_MASK
-    BIC     LR, LR, #BDPCM_BLK_SIZE_MASK
-    /* R9 = start_of_first_block >> 6 */
-    SUB     R9, R3, R0
-    SUB     R9, #1  @ one extra sample for LERP
-    MOV     R9, R9, LSR#BDPCM_BLK_SIZE_SHIFT
-    /* R8 = num_samples */
-    SUB     R8, LR, R9, LSL#BDPCM_BLK_SIZE_SHIFT
-    /* check if stack would overflow */
-    LDR     LR, stack_boundary_literal
-    ADD     LR, R8
-    CMP     LR, SP
-    BHS     C_end_mixing
-    /* --- */
-    SUB     LR, R3, R0
-    SUBS    R0, R2, R0
-    PUSH    {R0, LR}
-    MOV     R0, SP
-    SUB     SP, R8
-    BGT     C_data_load_comp_rev_calc_pos
-    SUB     R1, R3, R2
-    SUB     R1, R1, R9, LSL#BDPCM_BLK_SIZE_SHIFT
-    SUB     R8, R1
-    ADD     R0, SP, R8
-    BL      F_clear_mem
-C_data_load_comp_rev_calc_pos:
-    NEG     R3, R3
-    AND     R3, R3, #BDPCM_BLK_SIZE_MASK
-    B       C_data_load_comp_decode
-
-C_data_load_uncomp_rev:
-    /* LR = end_of_last_block */
-    ADD     LR, R3, #0x3
-    BIC     LR, #0x3
-    /* R9 = start_of_first_block */
-    SUB     R9, R3, R0
-    SUB     R9, #1
-    BIC     R9, #0x3
-    /* R8 = num_samples */
-    SUB     R8, LR, R9
-    /* check if stack would overflow */
-    LDR     R1, stack_boundary_literal
-    ADD     R1, R8
-    CMP     R1, SP
-    BHS     C_end_mixing
-    /* --- */
-    SUB     R1, R3, R0
-    SUBS    R0, R2, R0
-    PUSH    {R0, R1}
-    MOV     R0, SP
-    SUB     SP, R8
-    BGT     C_data_load_uncomp_rev_loop
-    SUB     R1, R3, R2
-    SUB     R1, R9
-    SUB     R8, R1
-    ADD     R0, SP, R8
-    BL      F_clear_mem
-    LDR     R2, [R10, #8]           @ load chn_ptr from previous STMFD
-    @ R1 should be zero here
-    STRB    R1, [R2, #CHN_STATUS]
-C_data_load_uncomp_rev_loop:
-    LDMIA   R9!, {R1}
-    @ Byteswap
-    EOR     R2, R1, R1, ROR#16
-    MOV     R2, R2, LSR#8
-    BIC     R2, R2, #0xFF00
-    EOR     R1, R2, R1, ROR#8
-    STMDB   R0!, {R1}
-    SUBS    R8, #4
-    BGT     C_data_load_uncomp_rev_loop
-    NEG     R3, R3
-    B       C_select_highspeed_codepath_vla_r3_and3
+@ 
+@ C_data_load_comp:
+@     ADRPL   R9, bdpcm_instruction_resource_for
+@     ADRMI   R9, bdpcm_instruction_resource_rev
+@     LDMIA   R9, {R12, LR}
+@     ADR     R9, bdpcm_instructions
+@     STMIA   R9, {R12, LR}
+@     ADR     R12, delta_lookup_table
+@     BMI     C_data_load_comp_rev
+@ C_data_load_comp_for:
+@     /* TODO having loop support for forward samples would be nice */
+@     /* LR = end_of_last_block */
+@     ADD     LR, R3, R0
+@     ADD     LR, #(1+(BDPCM_BLK_SIZE-1))             @ -1 for alignment, +1 because we need an extra sample for interpolation
+@     BIC     LR, #BDPCM_BLK_SIZE_MASK
+@     /* R9 = start_of_first_block >> 6 */
+@     MOV     R9, R3, LSR#BDPCM_BLK_SIZE_SHIFT
+@     /* R8 = num_samples */
+@     SUB     R8, LR, R9, LSL#BDPCM_BLK_SIZE_SHIFT
+@     /* check if stack would overflow */
+@     LDR     R1, stack_boundary_literal
+@     ADD     R1, R8
+@     CMP     R1, SP
+@     BHS     C_end_mixing
+@     /* --- */
+@     ADD     R1, R3, R0
+@     SUBS    R0, R2, R0
+@     PUSH    {R0, R1}
+@     SUB     SP, R8
+@     BGT     C_data_load_comp_for_calc_pos
+@     /* locate end of sample data block */
+@     ADD     R1, R3, R2
+@     /* ugly workaround for unaligned samples */
+@     ADD     R1, R1, #BDPCM_BLK_SIZE_MASK
+@     BIC     R1, R1, #BDPCM_BLK_SIZE_MASK
+@     SUB     R1, LR, R1
+@     SUB     R8, R1
+@     ADD     R0, SP, R8
+@     BL      F_clear_mem
+@ C_data_load_comp_for_calc_pos:
+@     AND     R3, R3, #BDPCM_BLK_SIZE_MASK
+@     MOV     R0, SP
+@ C_data_load_comp_decode:
+@     LDR     R2, [R10, #8]           @ load chn_ptr from previous STMFD
+@     @ zero flag should be only set when leaving from F_clear_mem (R1 = 0)
+@     STRBEQ  R1, [R2, #CHN_STATUS]
+@     LDR     R2, [R2, #CHN_WAVE_OFFSET]
+@     ADD     R2, #WAVE_DATA
+@     MOV     R1, #BDPCM_BLK_STRIDE
+@     MLA     R9, R1, R9, R2
+@ C_data_load_comp_loop:
+@     BL      F_decode_compressed
+@     SUBS    R8, #BDPCM_BLK_SIZE
+@     BGT     C_data_load_comp_loop
+@     B       C_select_highspeed_codepath_vla_r3
+@ 
+@ C_data_load_comp_rev:
+@     /* LR = end_of_last_block */
+@     ADD     LR, R3, #BDPCM_BLK_SIZE_MASK
+@     BIC     LR, LR, #BDPCM_BLK_SIZE_MASK
+@     /* R9 = start_of_first_block >> 6 */
+@     SUB     R9, R3, R0
+@     SUB     R9, #1  @ one extra sample for LERP
+@     MOV     R9, R9, LSR#BDPCM_BLK_SIZE_SHIFT
+@     /* R8 = num_samples */
+@     SUB     R8, LR, R9, LSL#BDPCM_BLK_SIZE_SHIFT
+@     /* check if stack would overflow */
+@     LDR     LR, stack_boundary_literal
+@     ADD     LR, R8
+@     CMP     LR, SP
+@     BHS     C_end_mixing
+@     /* --- */
+@     SUB     LR, R3, R0
+@     SUBS    R0, R2, R0
+@     PUSH    {R0, LR}
+@     MOV     R0, SP
+@     SUB     SP, R8
+@     BGT     C_data_load_comp_rev_calc_pos
+@     SUB     R1, R3, R2
+@     SUB     R1, R1, R9, LSL#BDPCM_BLK_SIZE_SHIFT
+@     SUB     R8, R1
+@     ADD     R0, SP, R8
+@     BL      F_clear_mem
+@ C_data_load_comp_rev_calc_pos:
+@     NEG     R3, R3
+@     AND     R3, R3, #BDPCM_BLK_SIZE_MASK
+@     B       C_data_load_comp_decode
+@ 
+@ C_data_load_uncomp_rev:
+@     /* LR = end_of_last_block */
+@     ADD     LR, R3, #0x3
+@     BIC     LR, #0x3
+@     /* R9 = start_of_first_block */
+@     SUB     R9, R3, R0
+@     SUB     R9, #1
+@     BIC     R9, #0x3
+@     /* R8 = num_samples */
+@     SUB     R8, LR, R9
+@     /* check if stack would overflow */
+@     LDR     R1, stack_boundary_literal
+@     ADD     R1, R8
+@     CMP     R1, SP
+@     BHS     C_end_mixing
+@     /* --- */
+@     SUB     R1, R3, R0
+@     SUBS    R0, R2, R0
+@     PUSH    {R0, R1}
+@     MOV     R0, SP
+@     SUB     SP, R8
+@     BGT     C_data_load_uncomp_rev_loop
+@     SUB     R1, R3, R2
+@     SUB     R1, R9
+@     SUB     R8, R1
+@     ADD     R0, SP, R8
+@     BL      F_clear_mem
+@     LDR     R2, [R10, #8]           @ load chn_ptr from previous STMFD
+@     @ R1 should be zero here
+@     STRB    R1, [R2, #CHN_STATUS]
+@ C_data_load_uncomp_rev_loop:
+@     LDMIA   R9!, {R1}
+@     @ Byteswap
+@     EOR     R2, R1, R1, ROR#16
+@     MOV     R2, R2, LSR#8
+@     BIC     R2, R2, #0xFF00
+@     EOR     R1, R2, R1, ROR#8
+@     STMDB   R0!, {R1}
+@     SUBS    R8, #4
+@     BGT     C_data_load_uncomp_rev_loop
+@     NEG     R3, R3
+@     B       C_select_highspeed_codepath_vla_r3_and3
 
 C_data_load_uncomp_for:
     CMP     R2, R0                          @ actual comparison
@@ -1077,116 +1089,116 @@ C_downsampler_return:
     .arm
     .align  2
 
-C_setup_synth:
-    LDRB    R12, [R3, #SYNTH_TYPE]
-    CMP     R12, #0
-    BNE     C_check_synth_saw
-
-    /* modulating pulse wave */
-    LDRB    R6, [R3, #SYNTH_WIDTH_CHANGE_1]
-    ADD     R2, R2, R6, LSL#24
-    LDRB    R6, [R3, #SYNTH_WIDTH_CHANGE_2]
-    ADDS    R6, R2, R6, LSL#24
-    MVNMI   R6, R6
-    MOV     R10, R6, LSR#8
-    LDRB    R1, [R3, #SYNTH_MOD_AMOUNT]
-    LDRB    R0, [R3, #SYNTH_BASE_WAVE_DUTY]
-    MOV     R0, R0, LSL#24
-    MLA     R6, R10, R1, R0                 @ calculate the final duty cycle with the offset, and intensity * rotating duty cycle amount
-    PUSH    {R2, R3, R9, R12}
-
-C_synth_pulse_loop:
-    LDMIA   R5, {R0-R3, R9, R10, R12, LR}   @ load 8 samples
-
-    .irp    REG, R0,R1,R2,R3,R9,R10,R12,LR  @ 8 blocks
-      CMP     R7, R6
-      ADDLO   \REG, \REG, R11, LSL#6
-      SUBHS   \REG, \REG, R11, LSL#6
-      ADDS    R7, R7, R4, LSL#3
-    .endr
-
-    STMIA   R5!, {R0-R3, R9, R10, R12, LR}  @ write 8 samples
-    SUBS    R8, R8, #8
-    BGT     C_synth_pulse_loop
-
-    POP     {R2, R3, R9, R12}
-    B       C_end_mixing
-
-C_check_synth_saw:
-    /*
-     * This is actually not a true saw wave
-     * but looks pretty similar
-     * (has a jump in the middle of the wave)
-     */
-    SUBS    R12, R12, #1
-    BNE     C_synth_triangle
-
-    MOV     R6, #0x300
-    MOV     R11, R11, LSR#1
-    BIC     R11, R11, #0xFF00
-    MOV     R12, #0x70
-
-C_synth_saw_loop:
-
-    LDMIA   R5, {R0, R1, R10, LR}       @ load 4 samples from memory
-
-    .irp    REG, R0, R1, R10, LR        @ 4 blocks (some oscillator type code)
-      ADDS    R7, R7, R4, LSL#3
-      RSB     R9, R12, R7, LSR#24
-      MOV     R6, R7, LSL#1
-      SUB     R9, R9, R6, LSR#27
-      ADDS    R2, R9, R2, ASR#1
-      MLANE   \REG, R11, R2, \REG
-    .endr
-
-    STMIA   R5!, {R0, R1, R10, LR}
-    SUBS    R8, R8, #4
-    BGT     C_synth_saw_loop
-
-    B       C_end_mixing
-
-C_synth_triangle:
-    MOV     R6, #0x80
-    MOV     R12, #0x180
-
-C_synth_triangle_loop:
-    LDMIA   R5, {R0, R1, R10, LR}       @ load samples from work buffer
-
-    .irp    REG, R0, R1, R10, LR        @ 4 blocks
-      ADDS    R7, R7, R4, LSL#3
-      RSBPL   R9, R6, R7, ASR#23
-      SUBMI   R9, R12, R7, LSR#23
-      MLA     \REG, R11, R9, \REG
-    .endr
-
-    STMIA   R5!, {R0, R1, R10, LR}
-    SUBS    R8, R8, #4                  @ subtract #4 from the remaining samples
-    BGT     C_synth_triangle_loop
-
-    B       C_end_mixing
-
-/* R0: base addr
- * R1: len in bytes */
-F_clear_mem:
-    PUSH    {R0, R2-R5, LR}
-    MOV     R2, #0
-    MOV     R3, #0
-    MOV     R4, #0
-    MOV     R5, #0
-    AND     LR, R1, #0x30
-    RSB     LR, LR, #0x30
-    ADD     PC, PC, LR, LSR#2
-C_clear_loop:
-    STMIA   R0!, {R2-R5}
-    STMIA   R0!, {R2-R5}
-    STMIA   R0!, {R2-R5}
-    STMIA   R0!, {R2-R5}
-    SUBS    R1, R1, #0x40
-    BPL     C_clear_loop
-    ANDS    R1, R1, #0xC
-    POPEQ   {R0, R2-R5, PC}
-C_clear_loop_rest:
-    STMIA   R0!, {R2}
-    SUBS    R1, R1, #4
-    BGT     C_clear_loop_rest
-    POP     {R0, R2-R5, PC}
+@ C_setup_synth:
+@     LDRB    R12, [R3, #SYNTH_TYPE]
+@     CMP     R12, #0
+@     BNE     C_check_synth_saw
+@ 
+@     /* modulating pulse wave */
+@     LDRB    R6, [R3, #SYNTH_WIDTH_CHANGE_1]
+@     ADD     R2, R2, R6, LSL#24
+@     LDRB    R6, [R3, #SYNTH_WIDTH_CHANGE_2]
+@     ADDS    R6, R2, R6, LSL#24
+@     MVNMI   R6, R6
+@     MOV     R10, R6, LSR#8
+@     LDRB    R1, [R3, #SYNTH_MOD_AMOUNT]
+@     LDRB    R0, [R3, #SYNTH_BASE_WAVE_DUTY]
+@     MOV     R0, R0, LSL#24
+@     MLA     R6, R10, R1, R0                 @ calculate the final duty cycle with the offset, and intensity * rotating duty cycle amount
+@     PUSH    {R2, R3, R9, R12}
+@ 
+@ C_synth_pulse_loop:
+@     LDMIA   R5, {R0-R3, R9, R10, R12, LR}   @ load 8 samples
+@ 
+@     .irp    REG, R0,R1,R2,R3,R9,R10,R12,LR  @ 8 blocks
+@       CMP     R7, R6
+@       ADDLO   \REG, \REG, R11, LSL#6
+@       SUBHS   \REG, \REG, R11, LSL#6
+@       ADDS    R7, R7, R4, LSL#3
+@     .endr
+@ 
+@     STMIA   R5!, {R0-R3, R9, R10, R12, LR}  @ write 8 samples
+@     SUBS    R8, R8, #8
+@     BGT     C_synth_pulse_loop
+@ 
+@     POP     {R2, R3, R9, R12}
+@     B       C_end_mixing
+@ 
+@ C_check_synth_saw:
+@     /*
+@      * This is actually not a true saw wave
+@      * but looks pretty similar
+@      * (has a jump in the middle of the wave)
+@      */
+@     SUBS    R12, R12, #1
+@     BNE     C_synth_triangle
+@ 
+@     MOV     R6, #0x300
+@     MOV     R11, R11, LSR#1
+@     BIC     R11, R11, #0xFF00
+@     MOV     R12, #0x70
+@ 
+@ C_synth_saw_loop:
+@ 
+@     LDMIA   R5, {R0, R1, R10, LR}       @ load 4 samples from memory
+@ 
+@     .irp    REG, R0, R1, R10, LR        @ 4 blocks (some oscillator type code)
+@       ADDS    R7, R7, R4, LSL#3
+@       RSB     R9, R12, R7, LSR#24
+@       MOV     R6, R7, LSL#1
+@       SUB     R9, R9, R6, LSR#27
+@       ADDS    R2, R9, R2, ASR#1
+@       MLANE   \REG, R11, R2, \REG
+@     .endr
+@ 
+@     STMIA   R5!, {R0, R1, R10, LR}
+@     SUBS    R8, R8, #4
+@     BGT     C_synth_saw_loop
+@ 
+@     B       C_end_mixing
+@ 
+@ C_synth_triangle:
+@     MOV     R6, #0x80
+@     MOV     R12, #0x180
+@ 
+@ C_synth_triangle_loop:
+@     LDMIA   R5, {R0, R1, R10, LR}       @ load samples from work buffer
+@ 
+@     .irp    REG, R0, R1, R10, LR        @ 4 blocks
+@       ADDS    R7, R7, R4, LSL#3
+@       RSBPL   R9, R6, R7, ASR#23
+@       SUBMI   R9, R12, R7, LSR#23
+@       MLA     \REG, R11, R9, \REG
+@     .endr
+@ 
+@     STMIA   R5!, {R0, R1, R10, LR}
+@     SUBS    R8, R8, #4                  @ subtract #4 from the remaining samples
+@     BGT     C_synth_triangle_loop
+@ 
+@     B       C_end_mixing
+@ 
+@ /* R0: base addr
+@  * R1: len in bytes */
+@ F_clear_mem:
+@     PUSH    {R0, R2-R5, LR}
+@     MOV     R2, #0
+@     MOV     R3, #0
+@     MOV     R4, #0
+@     MOV     R5, #0
+@     AND     LR, R1, #0x30
+@     RSB     LR, LR, #0x30
+@     ADD     PC, PC, LR, LSR#2
+@ C_clear_loop:
+@     STMIA   R0!, {R2-R5}
+@     STMIA   R0!, {R2-R5}
+@     STMIA   R0!, {R2-R5}
+@     STMIA   R0!, {R2-R5}
+@     SUBS    R1, R1, #0x40
+@     BPL     C_clear_loop
+@     ANDS    R1, R1, #0xC
+@     POPEQ   {R0, R2-R5, PC}
+@ C_clear_loop_rest:
+@     STMIA   R0!, {R2}
+@     SUBS    R1, R1, #4
+@     BGT     C_clear_loop_rest
+@     POP     {R0, R2-R5, PC}

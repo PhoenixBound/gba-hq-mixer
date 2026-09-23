@@ -125,8 +125,9 @@
     .align  2
 
 SoundMainRAM:
-    /* load Reverb level and check if we need to apply it */
-    STR     R4, [SP, #ARG_BUFFER_POS_INDEX_HINT]
+@ Reverb is handled near the end, not here
+@     /* load Reverb level and check if we need to apply it */
+@     STR     R4, [SP, #ARG_BUFFER_POS_INDEX_HINT]
     /*
      * okay, before the actual mixing starts
      * the volume and envelope calculation takes place
@@ -267,6 +268,9 @@ C_adsr_release_check:
     LDRB    R0, [R4, #CHN_RELEASE]
     MULS    R5, R5, R0
     LSRS    R5, #8
+@     PHOENIX: This changes the (release --> echo) transition to work
+@              more like the (decay --> 0 sustain --> echo) transition.
+@              But it is a change.
 @     BLE     C_adsr_released
     /* pseudo echo init handler */
     LDRB    R0, [R4, #CHN_ECHO_VOL]
@@ -347,7 +351,7 @@ C_channel_vol_calc:
     LDRB    R1, [R4, #CHN_VOL_1]
     ADDS    R0, R0, R1
     MULS    R0, R5
-    LSRS    R0, #14                           @ Why is this 14 and not 13???
+    LSRS    R0, #14                           @ PHOENIX: XXX: Why is this 14 and not 13???
     MOV     R11, R0                           @ R11 = final volume
     /*
      * Now we get closer to actual mixing:
@@ -427,7 +431,7 @@ C_mixing_setup_comp_rev:
     /*
      * Mixing goes with volume ranges 0-127
      * They come in 0-255 --> divide by 2 (rounding up)
-     * (PHOENIX: ...Huh??)
+     * (PHOENIX: ...Huh? Why?)
      */
     LSRS    R11, R11, #1
 @     ADC     R11, R11, #0x8000
@@ -439,15 +443,20 @@ C_mixing_setup_comp_rev:
      *  path 1: fast mixing, but doesn't supports loop or stop
      *  path 2: not so fast but supports sample loops / stop
      * This checks if there is enough samples aviable for path 1.
-     * important: R0 is expected to be #0
+     * important: R0, used as the high word of the 64-bit
+     *            multiplication, is expected to be #0
      */
     SUB     R10, SP, #0x8
-    TST     R0, #MODE_FIXED_FREQ
-    MOVNE   R4, #0x800000
-    MOVS    R0, R0, LSL#(MODE_FLGSH_SIGN_REVERSE)
+@     PHOENIX: At least in the absence of compression/reversed playback, this 1 << 23 is dead code.
+@              With it present, I still can't understand how this works, because the MODE_FIXED_FREQ
+@              bit isn't cleared out...?
+@     TST     R0, #MODE_FIXED_FREQ
+@     MOVNE   R4, #0x800000
+@     MOVS    R0, R0, LSL#(MODE_FLGSH_SIGN_REVERSE)
+    MOVS    R0, #0
     UMLAL   R1, R0, R4, R8
     MOV     R1, R1, LSR#23
-    ORR     R0, R1, R0, LSL#9
+    ORR     R0, R1, R0, LSL#9               @ R0 = how many coarse sample positions we advance forward
 @     BCS     C_data_load_comp
 @     BMI     C_data_load_uncomp_rev
     B       C_data_load_uncomp_for
@@ -487,8 +496,10 @@ C_mixing_setup_comp_rev:
 @ 
 @ delta_lookup_table:
 @     .byte    0, 1, 4, 9, 16, 25, 36, 49, -64, -49, -36, -25, -16, -9, -4, -1
+/* 12 registers get pushed to the stack in the CPU copy path, for uncompressed samples,
+ * after the stack boundary check */
 stack_boundary_literal:
-    .word    0x03007900
+    .word    0x030078D0 + (12 * 4)
 @ 
 @ C_data_load_comp:
 @     ADRPL   R9, bdpcm_instruction_resource_for
@@ -632,7 +643,7 @@ C_data_load_uncomp_for:
     SUB     R2, R2, R0
     LDR     R9, stack_boundary_literal
     ADD     R9, R0
-    CMP     R9, SP
+    CMP     R9, SP                          @ (comparison: is stack boundary + needed byte count < sp?)
     ADD     R9, R3, R0
     /*
      * R2 = remaining samples after processing
@@ -644,7 +655,7 @@ C_data_load_uncomp_for:
     PUSH    {R2, R9}
     CMPLO   R0, #0x400                      @ > 0x400 bytes --> read directly from ROM rather than buffered
     BHS     C_select_highspeed_codepath
-
+    /* There's enough space, and we're copying less than 0x400 bytes. Copy the sample to RAM */
     BIC     R1, R3, #3
     ADD     R0, R0, #7
 .if ENABLE_DMA==1
@@ -666,9 +677,9 @@ C_data_load_uncomp_for:
     SUB     SP, SP, R0
     MOV     LR, SP
     PUSH    {R3-R10}
-    ANDS    R10, R0, #0xE0
-    RSB     R10, R10, #0xF0
-    ADD     PC, PC, R10, LSR#2
+    ANDS    R10, R0, #0xE0                  @ each pair of instructions copies 0x20 bytes
+    RSB     R10, R10, #0xF0                 @ The value needed is 0xE0 for C_copy_loop+8, for 0xC0 is C_copy_loop+0x10, etc
+    ADD     PC, PC, R10, LSR#2              @ The PC read here is C_copy_loop+4, so add 4/C/14/1C/etc to jump there
 C_copy_loop:
     .rept 8                                 @ duff's device 8 times
       LDMIA   R1!, {R3-R10}
@@ -686,6 +697,9 @@ C_copy_loop_rest:
 C_copy_end:
     POP     {R3-R10}
 .endif
+    /* Set R3 to the pointer of the sample in RAM now.
+     * (We copied words before, so add the byte offset back in)
+     */
 C_select_highspeed_codepath_vla_r3_and3:
     AND     R3, R3, #3
 C_select_highspeed_codepath_vla_r3:
@@ -702,9 +716,8 @@ C_select_highspeed_codepath:
     SUBS    R4, R4, #0x800000
     MOVPL   R11, R11, LSL#1                 @  if >= 1.0*   0-127 --> 0-254 volume level
     ADDPL   R0, R0, #(ARM_OP_LEN*6)         @               6 instructions further
-    SUBSPL  R4, R4, #0x800000               @  if >= 2.0*
+    CMPPL   R4, #0x800000                   @  if >= 2.0*
     ADDPL   R0, R0, #(ARM_OP_LEN*6)
-    ADDPL   R4, R4, #0x800000
     LDR     R2, previous_fast_code
     CMP     R0, R2                          @ code doesn't need to be reloaded if it's already in place
     BEQ     C_skip_fast_mixing_creation
@@ -718,11 +731,11 @@ C_fast_mixing_creation_loop:
     STMIA   LR, {R0, R1}
     ADD     LR, LR, #(ARM_OP_LEN*38)
     STMIA   LR, {R0, R1}
-    SUB     LR, LR, #(ARM_OP_LEN*35)
+    SUB     LR, LR, #(ARM_OP_LEN*35)    @ advance 3 instructions forward
     STMIA   LR, {R2, R8-R10}
     ADD     LR, LR, #(ARM_OP_LEN*38)
     STMIA   LR, {R2, R8-R10}
-    SUB     LR, LR, #(ARM_OP_LEN*32)
+    SUB     LR, LR, #(ARM_OP_LEN*32)    @ advance 6 instructions forward (to the next IRP)
     ADDS    R5, R5, #0x40000000         @ do that for 4 blocks (unused pointer bits)
     BCC     C_fast_mixing_creation_loop
 
@@ -738,7 +751,7 @@ fast_mixing_instructions:
     /* Mix the first 4 stereo samples, then the next 4. */
     .rept 2
       LDMIA   R5, {R0, R1, R10, LR}       @ load 4 stereo samples to Registers
-      .irp REG, R0, R1, R10, LR           @ 4 blocks
+      .irp REG, R0, R1, R10, LR           @ 4 blocks, with 9 instructions each
         MULNE   R9, R7, R12
         NOP
         NOP

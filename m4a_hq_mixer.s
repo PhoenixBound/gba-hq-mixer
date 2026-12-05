@@ -715,9 +715,10 @@ C_select_highspeed_codepath:
     ADR     R0, high_speed_code_resource    @ loads the base pointer of the code
     SUBS    R4, R4, #0x800000
     MOVPL   R11, R11, LSL#1                 @  if >= 1.0*   0-127 --> 0-254 volume level
-    ADDPL   R0, R0, #(ARM_OP_LEN*6)         @               6 instructions further
-    CMPPL   R4, #0x800000                   @  if >= 2.0*
-    ADDPL   R0, R0, #(ARM_OP_LEN*6)
+    ADDPL   R0, R0, #(ARM_OP_LEN*6)         @               6 instructions further, push R4 negative
+    SUBSPL  R4, #0x800000                   @  if >= 2.0*
+    ADDPL   R0, R0, #(ARM_OP_LEN*6)         @      6 instructions further, R4 >= 0x800000
+    ADDPL   R4, #0x800000
     LDR     R2, previous_fast_code
     CMP     R0, R2                          @ code doesn't need to be reloaded if it's already in place
     BEQ     C_skip_fast_mixing_creation
@@ -748,7 +749,7 @@ C_skip_fast_mixing_creation:
 C_fast_mixing_loop:
     /* This is the actual processing and interpolation code loop; NOPs will be replaced by the code above */
 fast_mixing_instructions:
-    /* Mix the first 4 stereo samples, then the next 4. */
+    /* Mix the first 4 mono samples, then the next 4. */
     .rept 2
       LDMIA   R5, {R0, R1, R10, LR}       @ load 4 stereo samples to Registers
       .irp REG, R0, R1, R10, LR           @ 4 blocks, with 9 instructions each
@@ -762,15 +763,20 @@ fast_mixing_instructions:
         NOP
         BIC     R7, R7, R2, ASR#1
       .endr
+      /* TODO: use RAM better? This would require updating C_fast_mixing_creation_loop */
+      /*       Or maybe we could up this to 6 samples per rept with more tweaks? */
+      /* ADD R0,  R0,  R1, LSL#16 */
+      /* ADD R10, R10, LR, LSL#16 */
+      /* STMIA R5!, {R0, R10} @ write 4 mono samples, packed */
       STMIA   R5!, {R0, R1, R10, LR}      @ write 4 stereo samples
     .endr
 
     SUBS    R8, R8, #8
     BGT     C_fast_mixing_loop
     /* restore previously saved values */
-    LDR     SP, [SP]                        @ reload original stack pointer from VLA
+    LDR     SP, [SP]                      @ reload original stack pointer from VLA
 C_skip_fast_mixing:
-    POP     {R2, R3}
+    POP     {R2, R3}                      @ once again R2 = remaining sample count, R3 = new ROM sample pointer
     B       C_end_mixing
 
 /* Various variables for the cached mixer */
@@ -782,57 +788,153 @@ previous_fast_code:
 /* Those instructions below are used by the high speed loop self modifying code */
 high_speed_code_resource:
     /* Block for Mix Freq < 1.0 * Output Frequency */
-    MOV     R9, R9, ASR#22
-    ADDS    R9, R9, R6, LSL#1
-    ADDS    R7, R7, R4
-    ADDPL   R6, R12, R6
-    LDRSBPL R12, [R3, #1]!
-    SUBSPL  R12, R12, R6
+    /* In this case, we always move from one byte of the sample to the next, */
+    /* or not at all sometimes */
+    /**
+     * // Calculate interpolated sample
+     * // We double it because the volumes are half-range, 0-127 (but why????)
+     * R9 = (NE ? interpos * sampval_diff : R9) >> 22 + (sampval_base << 1);
+     */
+    /* MULNE R9, R7, R12 */
+    ASR      R9, R9, #22
+    ADDS     R9, R9, R6, LSL#1
+    /**
+     * // Scale by current volume and mix
+     * if (R9 != 0) reg += R9 * volume;
+     */
+    /* MLANE \REG, R11, R9, \REG */
+    /**
+     * // Advance to the next sample of output
+     * // Note that we subtracted 1.0 from the step value earlier, which
+     * // gives us the final interpos immediately when we advance to the
+     * // next sample, or a negative value if not
+     * interpos += sample_step
+     * NE = interpos != 0; // always true, except in cases that the if statement below fixes up
+     * if (interpos >= 0) {
+     *     sampval_base += sampval_diff;
+     *     sampval_diff = *++sample_ptr - sampval_base;
+     *     // In the cases where sampval_diff == 0, R9 will already have its 10 most significant bits
+     *     // set to either all zeroes or all ones, giving us a value morally equivalent to 0/no change,
+     *     // which is the value we would get out of interpolation anyway.
+     *     // And we skip a multiplication, which is always nice.
+     *     NE = sampval_diff != 0;
+     * }
+     * // Correct interpos to be positive
+     * interpos &= 0x007FFFFF
+     */
+    ADDS     R7, R7, R4
+    ADDPL    R6, R12, R6
+    LDRSBPL  R12, [R3, #1]!
+    SUBSPL   R12, R12, R6
+    /* BIC   R7, R7, R2, ASR#1 */
 
-    /* Block for Mix Freq > 1.0 AND < 2.0 * Output Frequency */
-    ADDS    R9, R6, R9, ASR#23
-    ADD     R6, R12, R6
-    ADDS    R7, R7, R4
-    LDRSBPL R6, [R3, #1]!
-    LDRSB   R12, [R3, #1]!
-    SUBS    R12, R12, R6
 
-    /* Block for Mix Freq > 2.0 * Output Frequency */
-    ADDS    R9, R6, R9, ASR#23
-    ADD     R7, R7, R4
-    ADD     R3, R3, R7, LSR#23
-    LDRSB   R6, [R3]
-    LDRSB   R12, [R3, #1]!
-    SUBS    R12, R12, R6
+    /* Block for Mix Freq >= 1.0 AND < 2.0 * Output Frequency */
+    /* In this case, we always load at least one new sample byte, */
+    /* and always read the sample sequentially */
+    /**
+     * // Calculate interpolated sample (no doubling this time)
+     * R9 = (NE ? interpos * sampval_diff : R9) >> 23 + sampval_base;
+     * // Immediately calculate next sampval_base
+     * sampval_base += sampval_diff;
+     */
+    /* MULNE R9, R7, R12 */
+    ADDS     R9, R6, R9, ASR#23
+    ADD      R6, R12, R6
+    /**
+     * // Scale by current volume and mix
+     * if (R9 != 0) reg += R9 * volume;
+     */
+    /* MLANE \REG, R11, R9, \REG */
+    /**
+     * // This time, we know that sample_step is logically in [1.0, 2.0)
+     * // (-0x800000 <= R4 < 0). That conveniently makes interpos negative if
+     * // we advance only 1 sample, and nonnegative if we advance 2 samples.
+     * interpos += sample_step
+     * if (interpos >= 0) {
+     *     sampval_base = *++sample_ptr;
+     * }
+     * sampval_diff = *++sample_ptr - sampval_base;
+     * NE = sampval_diff != 0;
+     * interpos &= 0x007FFFFF;
+     */
+    ADDS     R7, R7, R4
+    LDRSBPL  R6, [R3, #1]!
+    LDRSB    R12, [R3, #1]!
+    SUBS     R12, R12, R6
+    /* BIC   R7, R7, R2, ASR#1 */
+
+
+    /* Block for Mix Freq >= 2.0 * Output Frequency */
+    /* In this case, we always need to load two new sample bytes */
+    /**
+     * // Calculate interpolated sample (still no doubling)
+     * R9 = (NE ? interpos * sampval_diff : R9) >> 23 + sampval_base;
+     * interpos += sample_step;
+     */
+    /* MULNE R9, R7, R12 */
+    ADDS     R9, R6, R9, ASR#23
+    ADD      R7, R7, R4
+    /**
+     * // Scale by current volume and mix
+     * if (R9 != 0) reg += R9 * volume;
+     */
+    /* MLANE \REG, R11, R9, \REG */
+    /**
+     * // Advance the sample pointer and read the new values
+     * // A few things line up to make this work:
+     * // - sample_ptr points at the second byte used for interpolation
+     * // - sample_step is off by 1.0, so by adding it, we advance just *before*
+     * //   the second byte
+     * // - Finally, we increment it to the second byte while initializing
+     * //   sampval_diff
+     * sample_ptr += interpos >> 23;
+     * sampval_base = *sample_ptr;
+     * sampval_diff = *++sample_ptr - sampval_base;
+     * NE = sampval_diff != 0;
+     * interpos &= 0x007FFFFF;
+     */
+    ADD      R3, R3, R7, LSR#23
+    LDRSB    R6, [R3]
+    LDRSB    R12, [R3, #1]!
+    SUBS     R12, R12, R6
+    /* BIC   R7, R7, R2, ASR#1 */
+
+/* --- End fast buffered mixing with self-modifying code --- */
 
 /* incase a loop or end occurs during mixing, this code is used */
 C_unbuffered_mixing:
     LDRSB   R12, [R3]
     SUB     R12, R12, R6
-    ADD     R5, R5, R8, LSL#2               @ R5 = End of HQ buffer
+    ADD     R5, R5, R8, LSL#2               @ R5 = buf + frame count (end of HQ buffer)
 
 /* This below is the unbuffered mixing loop. R6 = base sample, R12 diff to next */
 C_unbuffered_mixing_loop:
 
     MUL     R9, R7, R12
-    MOV     R9, R9, ASR#22
-    ADDS    R9, R9, R6, LSL#1
+    ASR     R9, R9, #22
+    ADDS    R9, R9, R6, LSL#1               @ R9 = (interpos * sampval_diff >> 22) + sampval_base
+    /* Scale by volume and mix with previous values */
+    /* TODO: use RAM better? (see above as well) */
+    @ LDRHNE R0, [R5, -R8, LSL#2]
+    @ MLANE R0, R11, R9, R0
+    @ STRHNE R0, [R5, -R8, LSL#2]
     LDRNE   R0, [R5, -R8, LSL#2]
     MLANE   R0, R11, R9, R0
     STRNE   R0, [R5, -R8, LSL#2]
     ADD     R7, R7, R4
-    MOVS    R9, R7, LSR#23
-    BEQ     C_unbuffered_mixing_skip_load   @ skip the mixing load if it isn't required
+    LSRS    R9, R7, #23
+    BEQ     C_unbuffered_mixing_skip_load   @ skip the mixing load if we stayed at the same byte position
 
-    SUBS    R2, R2, R9
-    BLE     C_unbuffered_mixing_loop_or_end
+    SUBS    R2, R2, R9                      @ sample_countdown -= bytes advanced forward
+    BLE     C_unbuffered_mixing_loop_or_end @ branch if sample ended there
 C_unbuffered_mixing_loop_continue:
-    SUBS    R9, R9, #1
-    ADDEQ   R6, R12, R6
-    LDRSBNE R6, [R3, R9]!
-    LDRSB   R12, [R3, #1]!
+    SUBS    R9, R9, #1                      @ R9 = bytes advanced - 1
+    ADDEQ   R6, R12, R6                     @ sampval_base = next sample. Either calculated...
+    LDRSBNE R6, [R3, R9]!                   @ ...or loaded from memory if it is far away
+    LDRSB   R12, [R3, #1]!                  @ sampval_diff = *++sample_ptr - sampval_base
     SUB     R12, R12, R6
-    BIC     R7, R7, #0x3F800000
+    BIC     R7, R7, #0x3F800000             @ clear (most of) the integer bits of interpos out
 
 C_unbuffered_mixing_skip_load:
     SUBS    R8, R8, #1                      @ reduce the sample count for the buffer by #1
@@ -840,16 +942,15 @@ C_unbuffered_mixing_skip_load:
 
 C_end_mixing:
     POP     {R4, R9, R12}
-    STR     R7, [R4, #CHN_FINE_POSITION]
-    STRB    R6, [R4, #CHN_SAMPLE_STOR]
+    STR     R7, [R4, #CHN_FINE_POSITION]    @ make interpos persist
+    STRB    R6, [R4, #CHN_SAMPLE_STOR]      @ make sampval_base persist
     B       C_mixing_end_store
 
 C_unbuffered_mixing_loop_or_end:
-    /* XXX: R0 or R6? */
-    /* This loads the loop information end loops incase it should */
+    /* Handle the end of a sample properly, by checking if it loops */
     LDR     R0, [SP, #(ARG_LOOP_LENGTH+0xC)]
-    CMP     R0, #0                          @ check if loop is enabled; if Loop is enabled R6 is != 0
-    SUBNE   R3, R3, R0
+    CMP     R0, #0                          @ does this sample loop?
+    SUBNE   R3, R3, R0                      @ if so, then reset sample_ptr and sample_countdown, and continue
     ADDNE   R2, R2, R0
     BNE     C_unbuffered_mixing_loop_continue
     POP     {R4, R9, R12}
@@ -858,9 +959,10 @@ C_unbuffered_mixing_loop_or_end:
 C_fixed_mixing_loop_or_end:
     LDR     R2, [SP, #ARG_LOOP_LENGTH+0x8]
     MOVS    R0, R2                          @ copy it to R6 and check whether loop is disabled
-    LDRNE   R3, [SP, #ARG_LOOP_START_POS+0x8]
+    LDRNE   R3, [SP, #ARG_LOOP_START_POS+0x8] @ if there's a loop, go back to loop start and continue
     BNE     C_fixed_mixing_loop_continue
 
+    @ otherwise, end the channel. We already have R0 == 0
     POP     {R4, R9}
 
 C_mixing_end_and_stop_channel:
@@ -869,36 +971,42 @@ C_mixing_end_and_stop_channel:
 
 /* These are used for the fixed freq mixer */
 fixed_mixing_code_resource:
-    MOVS    R6, R10, LSL#24
-    MOVS    R6, R6, ASR#24
-    MOVS    R6, R10, LSL#16
-    MOVS    R6, R6, ASR#24
-    MOVS    R6, R10, LSL#8
-    MOVS    R6, R6, ASR#24
-    MOVS    R6, R10, ASR#24
+    /* word aligned addr + 0 starts here */
+    LSLS    R6, R10, #24
+    ASRS    R6, R6, #24
+    /* word aligned addr + 1 starts here */
+    LSLS    R6, R10, #16
+    ASRS    R6, R6, #24
+    /* word aligned addr + 2 starts here */
+    LSLS    R6, R10, #8
+    ASRS    R6, R6, #24
+    /* word aligned addr + 3 starts here */
+    ASRS    R6, R10, #24
     LDMIA   R3!, {R10}                          @ load chunk of samples
-    MOVS    R6, R10, LSL#24
-    MOVS    R6, R6, ASR#24
-    MOVS    R6, R10, LSL#16
-    MOVS    R6, R6, ASR#24
-    MOVS    R6, R10, LSL#8
-    MOVS    R6, R6, ASR#24
+    /* repeated from above, to make it wrap around */
+    LSLS    R6, R10, #24
+    ASRS    R6, R6, #24
+    LSLS    R6, R10, #16
+    ASRS    R6, R6, #24
+    LSLS    R6, R10, #8
+    ASRS    R6, R6, #24
 
+/* Entrypoint to the fixed-frequency mixing code */
 C_setup_fixed_freq_mixing:
-    STMFD   SP!, {R4, R9}
+    PUSH    {R4, R9}
 
 C_fixed_mixing_length_check:
-    CMP     R2, R8                          @ min(buffer_size, sample_countdown) - 1
+    CMP     R2, R8                          @ LR = (min(buffer_size, sample_countdown) - 1) / 4
     SUBGT   LR, R8, #1
     SUBLE   LR, R2, #1
-    MOVS    LR, LR, LSR#2
-    BEQ     C_fixed_mixing_process_rest     @ <= 3 samples to process
+    LSRS    LR, LR, #2
+    BEQ     C_fixed_mixing_process_rest     @ skip to the end if there are <= 3 samples to process this iteration
 
     SUB     R8, R8, LR, LSL#2               @ subtract the amount of samples we need to process from the buffer length
     SUB     R2, R2, LR, LSL#2               @ subtract the amount of samples we need to process from the remaining samples
     ADR     R1, fixed_mixing_instructions
     ADR     R0, fixed_mixing_code_resource
-    MOV     R9, R3, LSL#30
+    LSL     R9, R3, #30                     @ alignment = (sample_ptr & 3)
     ADD     R0, R0, R9, LSR#27              @ alignment * 8 + resource offset = new resource offset
     LDMIA   R0!, {R6, R7, R9, R10}          @ load and write instructions
     STMIA   R1, {R6, R7}
@@ -920,27 +1028,36 @@ fixed_mixing_instructions:
       NOP
       MLANE   \REG, R11, R6, \REG       @ add new sample if neccessary
     .endr
+    /* TODO: use RAM better? */
+    /* ADD R0, R0, R1, LSL#16 */
+    /* ADD R7, R7, R9, LSL#16 */
+    /* STMIA R5!, {R0, R7} */
+    /* It would be more difficult to adjust this loop to read 6 samples. */
     STMIA   R5!, {R0, R1, R7, R9}       @ write samples to the mixing buffer
     SUBS    LR, LR, #1
     BNE     C_fixed_mixing_loop
 
-    SUB     R3, R3, #4                      @ we'll need to load this block again, so rewind a bit
+    SUB     R3, R3, #4                      @ we advanced the pointer past this word with a LDMIA R3!, {R10} earlier
 
 C_fixed_mixing_process_rest:
-    MOV     R1, #4                          @ repeat the loop #4 times to completely get rid of alignment errors
+    MOV     R1, #4                          @ handle the next 1-4 bytes separately, with loop handling,
+                                            @ so that we stay word-aligned in the output buffer
 
 C_fixed_mixing_unaligned_loop:
+    /* TODO: use RAM better */
+    /* LDRH R0, [R5] */
     LDR     R0, [R5]
     LDRSB   R6, [R3], #1
     MLA     R0, R11, R6, R0
+    /* STRH R0, [R5], #2 */
     STR     R0, [R5], #4
     SUBS    R2, R2, #1
-    BEQ     C_fixed_mixing_loop_or_end
+    BEQ     C_fixed_mixing_loop_or_end      @ handle end of sample before continuing
 C_fixed_mixing_loop_continue:
     SUBS    R1, R1, #1
-    BGT     C_fixed_mixing_unaligned_loop
+    BGT     C_fixed_mixing_unaligned_loop   @ continue unaligned processing
 
-    SUBS    R8, R8, #4
+    SUBS    R8, R8, #4                      @ *now* adjust output buffer remaining size
     BGT     C_fixed_mixing_length_check     @ repeat the mixing procedure until the buffer is filled
 
     POP     {R4, R9}
@@ -960,22 +1077,22 @@ C_mixing_epilogue:
 C_end_channel_state_loop:
     LDR     R0, [SP, #ARG_REMAIN_CHN]
     SUBS    R0, #1
-    BLE     C_main_mixer_return
+    BLE     C_main_mixer_return             @ break out of the loop if we got through every channel
 
     ADDS    R4, #0x40
     B       C_channel_state_loop
 
 C_main_mixer_return:
-    LDR     R3, [SP, #ARG_PCM_STRUCT]
+    LDR     R3, [SP, #ARG_PCM_STRUCT]       @ R3 = main work area pointer
     LDRB    R4, [R3, #VAR_EXT_NOISE_SHAPE_LEFT]
-    LSLS    R4, R4, #16
-    LDRB    R5, [R3, #VAR_EXT_NOISE_SHAPE_RIGHT]
-    LSLS    R5, R5, #16
+    LSLS    R4, R4, #16                     @ R4 = noise_shape << 16
+@    LDRB    R5, [R3, #VAR_EXT_NOISE_SHAPE_RIGHT]
+@    LSLS    R5, R5, #16
 .if ENABLE_REVERB==1
     LDRB    R2, [R3, #VAR_REVERB]
-    LSRS    R2, R2, #2
+    LSRS    R2, R2, #2                      @ R2 = reverb level >> 2 (???)
     LDR     R1, [SP, #ARG_BUFFER_POS_INDEX_HINT]
-    CMP     R1, #2
+    CMP     R1, #2                          @ set processor flags for output buffer address calculation below
 .else
     MOVS    R2, #0
     MOVS    R3, #0
